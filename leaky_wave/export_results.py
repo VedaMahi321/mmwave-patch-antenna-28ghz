@@ -20,7 +20,8 @@ from . import theory
 HERE = Path(__file__).resolve().parent
 RES = HERE / "results"
 FIG = HERE / "figures"
-RUNS = {"line": "line_rf1", "as_drawn": "as_drawn_rf1", "top": "top_rf1", "top_fine": "top_rf1.5"}
+RUNS = {"line": "line_rf1", "as_drawn": "as_drawn_rf1", "top": "top_rf1", "top_fine": "top_rf1.5",
+        "top_term": "top_term_rf1", "line_term": "line_term_rf1"}
 
 
 def load(run_root: Path, name: str) -> dict:
@@ -49,11 +50,13 @@ def main(run_root: str) -> None:
         z = np.atleast_1d(d["zin"])
         zl = np.atleast_1d(d["ZL"])
         beta = np.atleast_1d(d["beta"])
+        s21 = np.atleast_1d(d["s21"]) if "s21" in d else np.full(f.shape, np.nan)
         write_csv(RES / f"s11_{k}.csv", ["f_GHz", "s11_dB", "s11_phase_deg", "zin_re", "zin_im",
-                                         "port_ZL_re", "port_eps_eff"],
+                                         "port_ZL_re", "port_eps_eff", "s21_dB"],
                   [(fi / 1e9, 20 * np.log10(abs(si)), np.degrees(np.angle(si)), zi.real, zi.imag,
-                    zli.real, (bi.real * theory.C0 / (2 * np.pi * fi)) ** 2)
-                   for fi, si, zi, zli, bi in zip(f, s, z, zl, beta)])
+                    zli.real, (bi.real * theory.C0 / (2 * np.pi * fi)) ** 2,
+                    20 * np.log10(abs(ti)) if np.isfinite(ti) else "")
+                   for fi, si, zi, zli, bi, ti in zip(f, s, z, zl, beta, s21)])
 
     # far-field summary, all variants
     rows = []
@@ -63,10 +66,11 @@ def main(run_root: str) -> None:
                          np.atleast_1d(d["eff_rad"])[i], np.atleast_1d(d["G_dBi"])[i],
                          np.atleast_1d(d["Greal_dBi"])[i], np.atleast_1d(d["theta_peak_xz"])[i],
                          np.atleast_1d(d["Prad"])[i], np.atleast_1d(d["Pacc_ff"])[i],
-                         np.atleast_1d(d["Pinc_ff"])[i], int(d["ncells"])))
+                         np.atleast_1d(d["Pinc_ff"])[i],
+                         np.atleast_1d(d["Pload_ff"])[i] if "Pload_ff" in d else 0.0, int(d["ncells"])))
     write_csv(RES / "farfield_summary.csv",
               ["variant", "f_GHz", "D_dBi", "rad_eff", "G_dBi", "G_realized_dBi", "theta_peak_xz_deg",
-               "P_rad_W", "P_acc_W", "P_inc_W", "fdtd_cells"], rows)
+               "P_rad_W", "P_acc_W", "P_inc_W", "P_load_W", "fdtd_cells"], rows)
 
     # xz-plane directivity patterns
     for k, d in data.items():
@@ -88,7 +92,9 @@ def plots(data: dict) -> None:
     import matplotlib.pyplot as plt
 
     names = {"line": "bare line (no stubs)", "as_drawn": "stubs as drawn (buried, z = 0.05 mm)",
-             "top": "stubs on the top layer", "top_fine": "stubs on top, finer mesh"}
+             "top": "stubs on the top layer", "top_fine": "stubs on top, finer mesh",
+             "top_term": "stubs on top, matched load at the far end",
+             "line_term": "bare line, matched load (port check)"}
     fig, ax = plt.subplots(figsize=(7, 4))
     for k, d in data.items():
         ax.plot(np.atleast_1d(d["f"]) / 1e9, 20 * np.log10(abs(np.atleast_1d(d["s11"]))),
@@ -101,7 +107,7 @@ def plots(data: dict) -> None:
     fig.savefig(FIG / "s11.png", dpi=150)
     plt.close(fig)
 
-    for k in ("top", "as_drawn"):
+    for k in ("top", "as_drawn", "top_term"):
         if k not in data:
             continue
         d = data[k]

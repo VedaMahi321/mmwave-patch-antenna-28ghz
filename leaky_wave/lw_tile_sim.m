@@ -9,6 +9,10 @@ function res = lw_tile_sim(variant, rf, sim_root, post_only)
 %             'top'       same stubs on the top copper layer (z = h), touching
 %                         the line
 %             'line'      the bare line, no stubs (reference)
+%             'top_term'  stubs on top, and the far end terminated in an
+%                         ideal matched load: the line continues past
+%                         x = 20 into the absorber, with a second
+%                         (passive) port that measures the power it takes
 %   rf      : mesh refinement factor (1 = default, 1.5 = finer)
 %   sim_root: folder for the openEMS run files
 %   post_only: true to skip the solver and only post-process
@@ -38,6 +42,8 @@ stub_x = [2.5 5 7.5 10 12.5 15];
 stub_y = {[4.05 5.55], [2.75 4.25], [4.05 5.55], [2.75 4.25], [4.05 5.55], [2.75 4.25]};
 stub_w = 2.4;
 lead   = 6;                           % matched feed line into the absorber
+term   = endsWith(variant, '_term');  % far end matched instead of open
+x_end  = sub_x(2) + term*lead;        % substrate and ground run on under the load line
 
 % ---- excitation ---------------------------------------------------------
 f0 = 30e9; fc = 9e9;                  % covers 21 to 39 GHz
@@ -49,14 +55,14 @@ CSX = InitCSX();
 kappa = 2*pi*28e9*EPS0*er*tand;       % loss tangent matched at 28 GHz
 CSX = AddMaterial(CSX, 'RO4350');
 CSX = SetMaterialProperty(CSX, 'RO4350', 'Epsilon', er, 'Kappa', kappa);
-CSX = AddBox(CSX, 'RO4350', 0, [-lead sub_y(1) 0], [sub_x(2) sub_y(2) h]);
+CSX = AddBox(CSX, 'RO4350', 0, [-lead sub_y(1) 0], [x_end sub_y(2) h]);
 
 if endsWith(variant, '_pec')
     CSX = AddMetal(CSX, 'cu');        % diagnostic: perfect conductor instead of the copper sheet model
 else
     CSX = AddConductingSheet(CSX, 'cu', sigma_cu, t_cu);
 end
-CSX = AddBox(CSX, 'cu', 10, [-lead sub_y(1) 0], [sub_x(2) sub_y(2) 0]);          % ground
+CSX = AddBox(CSX, 'cu', 10, [-lead sub_y(1) 0], [x_end sub_y(2) 0]);              % ground
 CSX = AddBox(CSX, 'cu', 10, [0 line_y(1) h], [sub_x(2) line_y(2) h]);           % line
 
 z_stub = [];
@@ -71,7 +77,7 @@ if strcmp(variant, 'as_drawn')
                                     [stub_x(k)+stub_w stub_y{k}(2) zs]);
     end
     z_stub = zs;
-elseif strcmp(variant, 'top')
+elseif any(strcmp(variant, {'top', 'top_term'}))
     for k = 1:numel(stub_x)
         CSX = AddBox(CSX, 'cu', 10, [stub_x(k) stub_y{k}(1) h], ...
                                     [stub_x(k)+stub_w stub_y{k}(2) h]);
@@ -83,7 +89,7 @@ lam_min = c0/(f0+fc)/unit;            % free-space wavelength at 39 GHz
 res_air = lam_min/20/rf;
 res_met = 0.15/rf;                    % metal region (lambda/27 in the substrate at 39 GHz)
 third   = res_met/3;
-xm = [-lead 0 sub_x(2)];
+xm = [-lead 0 sub_x(2) x_end];
 for k = 1:numel(stub_x), xm = [xm stub_x(k) stub_x(k)+stub_w]; end %#ok<AGROW>
 % thirds rule at both line edges (1/3 cell inside the metal, 2/3 outside)
 ym = [sub_y line_y(1)+third*[1 -2] line_y(2)+third*[-1 2] line_y(1)-1.5 line_y(2)+1.5];
@@ -93,7 +99,7 @@ zm = [linspace(0, h, 1+ceil(8*rf)) z_stub h+[0.3 0.8 1.5]];
 pad_xy = 5; pad_z = 5;
 % fine lines over the copper, then graded out to the absorber
 mesh.x = SmoothMeshLines(unique(xm), res_met, 1.3);
-mesh.x = SmoothMeshLines([mesh.x sub_x(2)+pad_xy], res_air, 1.3);
+if ~term, mesh.x = SmoothMeshLines([mesh.x sub_x(2)+pad_xy], res_air, 1.3); end
 mesh.y = SmoothMeshLines(unique(ym), res_met, 1.3);
 mesh.y = SmoothMeshLines([sub_y(1)-pad_xy mesh.y sub_y(2)+pad_xy], res_air, 1.3);
 mesh.z = SmoothMeshLines(unique(zm), res_met, 1.2);
@@ -101,7 +107,7 @@ mesh.z = SmoothMeshLines([-pad_z mesh.z h+pad_z+2], res_air, 1.3);
 
 % x-min: the feed line runs into the PML inside the mesh (first 8 cells);
 % all other sides get 8 extra cells for the PML
-mesh = AddPML(mesh, [0 8 8 8 8 8]);
+mesh = AddPML(mesh, [0 8*~term 8 8 8 8]);   % with a load the load line runs into the x-max PML too
 CSX  = DefineRectGrid(CSX, unit, mesh);
 
 % ---- port: microstrip from x = -lead to 0. Probes sit 2 mm inside the
@@ -109,6 +115,11 @@ CSX  = DefineRectGrid(CSX, unit, mesh);
 CSX = AddMetal(CSX, 'PEC');
 [CSX, port] = AddMSLPort(CSX, 999, 1, 'PEC', [-lead line_y(1) h], [0 line_y(2) 0], ...
     0, [0 0 -1], 'ExcitePort', true, 'FeedShift', 2.0, 'MeasPlaneShift', lead-2);
+if term
+    % passive port on the load line, x = 20..26 into the absorber
+    [CSX, port2] = AddMSLPort(CSX, 999, 2, 'PEC', [x_end line_y(1) h], [sub_x(2) line_y(2) 0], ...
+        0, [0 0 -1], 'MeasPlaneShift', lead-2);
+end
 
 % NF2FF box: 4 cells inside the PML on five sides. The face at x = 0 is left
 % open, as in the original model whose radiation box started at the port
@@ -116,7 +127,9 @@ CSX = AddMetal(CSX, 'PEC');
 % power as (negative) radiation.
 nf_start = [0            mesh.y(8+4)   mesh.z(8+4)];
 nf_stop  = [mesh.x(end-8-4) mesh.y(end-8-4) mesh.z(end-8-4)];
-[CSX, nf2ff] = CreateNF2FFBox(CSX, 'nf2ff', nf_start, nf_stop, 'Directions', [0 1 1 1 1 1]);
+nf_dirs  = [0 1 1 1 1 1];
+if term, nf_stop(1) = sub_x(2) + 2; nf_dirs(2) = 0; end   % load line leaves through an open face too
+[CSX, nf2ff] = CreateNF2FFBox(CSX, 'nf2ff', nf_start, nf_stop, 'Directions', nf_dirs);
 
 sim_path = fullfile(sim_root, sprintf('%s_rf%g', variant, rf));
 if ~post_only
@@ -139,6 +152,15 @@ res.ZL  = port.ZL;                    % characteristic impedance of the feed lin
 res.beta = port.beta;                 % propagation constant of the feed line
 res.P_inc = port.P_inc; res.P_acc = port.P_acc;
 res.ncells = numel(mesh.x)*numel(mesh.y)*numel(mesh.z);
+if term
+    port2 = calcPort(port2, sim_path, f, 'RefImpedance', 50, 'RefPlaneShift', lead);
+    % port 2 points back towards the tile (-x), so the wave arriving at the
+    % load is its reflected wave
+    res.s21 = port2.uf.ref ./ port.uf.inc;   % wave reaching the load
+    res.P_load = port2.P_ref;                 % power taken by the load
+else
+    res.s21 = nan(size(f)); res.P_load = zeros(size(f));
+end
 
 if ~do_ff, save(fullfile(sim_path, 'result.mat'), 'res'); return; end
 ff = [26 28 30 32 34]*1e9;
@@ -152,6 +174,7 @@ for k = 1:numel(ff)
     res.Dmax(k) = nf.Dmax;
     res.Pacc_ff(k) = port.P_acc(i);
     res.Pinc_ff(k) = port.P_inc(i);
+    res.Pload_ff(k) = res.P_load(i);
     Enorm = nf.E_norm{1};
     D = (Enorm/max(Enorm(:))).^2 * nf.Dmax;
     res.D_xz(:,k) = D(:,1);            % phi = 0 cut (contains the line axis)

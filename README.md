@@ -119,9 +119,16 @@ All frequencies and variants: [leaky_wave/results/](leaky_wave/results/).
 * **Buried stubs barely radiate.** Only 0.035 mm above the ground plane they behave like the bare line: efficiency 0.20 to 0.35
   and realized gain -7 to -10 dBi. On the top layer the same stubs give 8.5 to 9.9 dBi directivity and
   0.65 to 0.78 efficiency.
-* **Poor match.** abs(S11) is -3.5 dB at 28 GHz and never better than -5 dB in 24 to 36 GHz, so realized gain is
-  2.5 to 4 dB below gain. The open far end reflects most of what is not radiated; a matched termination or a
-  matching section is the next change.
+* **Poor match, and it is not the open end.** abs(S11) is -3.5 dB at 28 GHz and never better than -5 dB in
+  24 to 36 GHz, so realized gain is 2.5 to 4 dB below gain. Terminating the far end in an ideal matched load (the
+  line continued into the absorber, with a second port measuring what arrives) leaves S11 unchanged (-3.57 dB) and
+  the load receives at most 3.2% of the incident power (26 to 34 GHz) (S21 -27 dB at 28 GHz). The stub section
+  radiates, absorbs or reflects nearly everything before the end of the line, so the mismatch comes from the stubs
+  at the input; an input matching section, not a termination, is the next change. With the load, directivity and
+  beam barely move (8.4 dBi, realized gain 4.6 dBi, beam -3 deg at 28 GHz).
+* **Load-port check.** On the bare line with the same matched load, 91% of the incident power reaches the load,
+  S21 is -0.40 dB across 24 to 36 GHz (line loss about 0.2 dB/cm) and S11 is -26 dB, which is the reflection of a
+  55 ohm line against the 50 ohm reference.
 * **Little frequency scanning.** For an infinite structure with this period the n = -1 space harmonic would point
   at -23 deg at 28 GHz and reach broadside at 34.1 GHz ([theory.py](leaky_wave/theory.py)). The tile is too short
   for that: the beam stays within 15 deg of broadside and moves from -5 deg at 30 GHz to +14 deg at 34 GHz
@@ -135,7 +142,7 @@ copper is a thin-sheet model and the substrate values are nominal datasheet valu
 
 ```
 # MATLAB, with the openEMS MATLAB folder in OPENEMS_MATLAB and a run folder in LW_RUNS
-cd leaky_wave; run_one('top', 1)          % also 'as_drawn', 'line'; 1.5 for the finer mesh
+cd leaky_wave; run_one('top', 1)          % also 'as_drawn', 'line', 'top_term', 'line_term'; 1.5 = finer mesh
 python -m leaky_wave.export_results <run folder>   # CSVs and figures
 python -m leaky_wave.static2d                      # 2-D static check
 ```
@@ -156,6 +163,7 @@ python -m leaky_wave.static2d                      # 2-D static check
 | Tile: openEMS feed line within 2% (e_eff) and 8% (Z0) of the dispersive closed forms | yes | |
 | Tile: power bookkeeping and accepted power vs abs(S11) for every stored run | yes | |
 | Tile: default and finer mesh agree (0.2 dB, 2 deg; 32 GHz looser, see above) | yes | |
+| Tile: load port reads 91% / -0.4 dB on the bare line; under 5% reaches the load past the stubs | yes | |
 
 ```
 pip install -r requirements.txt

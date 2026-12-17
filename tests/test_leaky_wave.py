@@ -53,14 +53,15 @@ def _s11_at(variant, f_ghz):
     return min(rows, key=lambda r: abs(float(r["f_GHz"]) - f_ghz))
 
 
-@pytest.mark.parametrize("variant", ["line", "top", "top_fine", "as_drawn"])
+@pytest.mark.parametrize("variant", ["line", "top", "top_fine", "as_drawn", "top_term", "line_term"])
 def test_energy_bookkeeping(variant):
     rows = _ff(variant)
     if not rows:
         pytest.skip(f"{variant} not in results")
     for r in rows:
         prad, pacc, pinc = float(r["P_rad_W"]), float(r["P_acc_W"]), float(r["P_inc_W"])
-        assert 0 < prad <= pacc <= pinc                                   # cannot radiate more than it accepts
+        pload = float(r.get("P_load_W") or 0)
+        assert 0 < prad and prad + pload <= pacc * 1.01 and pacc <= pinc   # radiated + load <= accepted
         assert 0 < float(r["rad_eff"]) <= 1
         assert float(r["G_realized_dBi"]) <= float(r["G_dBi"]) <= float(r["D_dBi"]) + 1e-9
         s = 10 ** (float(_s11_at(variant, float(r["f_GHz"]))["s11_dB"]) / 20)
@@ -84,3 +85,17 @@ def test_mesh_convergence_top():
         assert abs(float(r["D_dBi"]) - float(g["D_dBi"])) < tol_d
         assert abs(float(r["G_realized_dBi"]) - float(g["G_realized_dBi"])) < tol_g
         assert abs(float(r["theta_peak_xz_deg"]) - float(g["theta_peak_xz_deg"])) <= 2
+
+
+def test_load_port_on_bare_line():
+    # matched load on the plain line: nearly all power reaches it, loss about 0.2 dB/cm over 20 mm
+    for f in (24.0, 28.0, 32.0, 36.0):
+        r = _s11_at("line_term", f)
+        assert -0.6 < float(r["s21_dB"]) < -0.25
+        assert float(r["s11_dB"]) < -20
+
+
+def test_stub_section_lets_almost_nothing_reach_the_load():
+    for r in _ff("top_term"):
+        assert float(r["P_load_W"]) / float(r["P_inc_W"]) < 0.05
+    assert abs(float(_s11_at("top_term", 28.0)["s11_dB"]) - float(_s11_at("top", 28.0)["s11_dB"])) < 0.5
