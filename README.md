@@ -9,7 +9,9 @@ cavity / transmission-line model and checked in Ansys HFSS 2024 R1. The reposito
   base MATLAB ([matlab/check_patch.m](matlab/check_patch.m)),
 * a linear-array model for 1xN patch arrays: progressive-phase steering, grating lobes and scan loss
   ([patch/array.py](patch/array.py)),
-* the HFSS impedance results of the single element ([hfss_results/](hfss_results/)).
+* the HFSS impedance results of the single element ([hfss_results/](hfss_results/)),
+* a 28 GHz periodic-stub microstrip tile simulated full-wave in openEMS (FDTD), with closed-form and mesh
+  checks ([leaky_wave/](leaky_wave/)).
 
 ## Design
 
@@ -63,6 +65,81 @@ while d / lambda <= 1 / (1 + |sin theta0|).
 Mutual coupling, the feed network and the finite ground are what the full-wave array runs are for; this model
 gives the target the HFSS results should be compared with.
 
+## Periodic-stub tile in openEMS
+
+A 20 x 8 mm tile: a 1.1 mm microstrip line on RO4350 (er 3.66, tan d 0.004, h 0.508 mm) loaded with six
+2.4 x 1.5 mm stubs at x = 2.5, 5, ..., 15 mm, alternating sides of the line, so the same-side period is 5 mm.
+The line is fed at x = 0 and left open at x = 20 mm. It was first drawn in HFSS; it is rebuilt here in
+[openEMS](https://openems.de) v0.37 (FDTD, MATLAB interface) from that drawing
+([lw_tile_sim.m](leaky_wave/lw_tile_sim.m)).
+
+**What reading the original drawing showed.** The stubs sit at z = 0.035 to 0.0685 mm, i.e. buried just above
+the ground plane rather than on the top layer with the line. The wave port was only 0.578 mm tall and the
+radiation boundary touched the port plane. And with an open far end and only six stubs (about 1.2 wavelengths),
+this is a short periodically loaded line with a standing wave, not a matched leaky-wave antenna. Three variants
+are therefore simulated: the bare line, the stubs as drawn (buried), and the stubs moved to the top layer.
+
+**Model.** Microstrip port with a 6 mm matched feed running into the absorber at x < 0, reference plane moved
+to x = 0; copper as a conducting sheet (5.8e7 S/m, 35 um); 8-cell PML on all sides; near-to-far-field box open
+on the feed side; Gaussian pulse 21 to 39 GHz, run until the field energy is 50 dB down. Default mesh 1.7 M cells,
+finer mesh (1.5x in every direction) 4.2 M cells.
+
+### Checks before the antenna numbers
+
+| Quantity at 28 GHz | openEMS | Independent value | Agreement |
+|---|---|---|---|
+| Feed-line e_eff | 3.076 | 3.042 (Kirschning-Jansen dispersion) | 1.1% |
+| Feed-line impedance | 56.0 ohm | 53.7 ohm (dispersive power-current Z0) | 4% |
+| Static e_eff / Z0 | | 2.855 / 50.4 ohm (Hammerstad-Jensen), 2.85 / 50.2 ohm (own 2-D finite-difference solve) | 0.2% / 0.4% |
+| Accepted power vs 1 - abs(S11)^2 | every run, every frequency | | within 0.02 |
+| Radiated <= accepted <= incident power, 0 < efficiency <= 1 | every run, every frequency | | yes |
+
+The line impedance from the port (voltage-current definition) sits about 4% above the power-current closed form and
+rises with frequency the same way. An early run gave e_eff = 3.5; that came from too coarse a mesh above the strip,
+and the antenna results of that run were discarded.
+
+### Results
+
+| Variant | f (GHz) | Directivity (dBi) | Rad. efficiency | Gain (dBi) | Realized gain (dBi) | Beam (deg, xz plane) |
+|---|---|---|---|---|---|---|
+| Stubs on top | 26 | 8.66 | 0.70 | 7.11 | 4.38 | +1 |
+| | 28 | 8.50 | 0.77 | 7.34 | 4.80 | 0 |
+| | 30 | 9.30 | 0.78 | 8.19 | 6.18 | -5 |
+| | 32 | 9.23 | 0.65 | 7.36 | 3.36 | +9 |
+| | 34 | 9.90 | 0.76 | 8.73 | 6.59 | +14 |
+| Stubs as drawn (buried) | 28 | 2.58 | 0.27 | -3.14 | -9.27 | (no clear beam) |
+| Bare line | 28 | 2.84 | 0.26 | -2.94 | -9.11 | (no clear beam) |
+
+All frequencies and variants: [leaky_wave/results/](leaky_wave/results/).
+
+| | |
+|---|---|
+| ![S11](leaky_wave/figures/s11.png) | ![pattern](leaky_wave/figures/pattern_xz_top.png) |
+
+* **Buried stubs barely radiate.** Only 0.035 mm above the ground plane they behave like the bare line: efficiency 0.20 to 0.35
+  and realized gain -7 to -10 dBi. On the top layer the same stubs give 8.5 to 9.9 dBi directivity and
+  0.65 to 0.78 efficiency.
+* **Poor match.** abs(S11) is -3.5 dB at 28 GHz and never better than -5 dB in 24 to 36 GHz, so realized gain is
+  2.5 to 4 dB below gain. The open far end reflects most of what is not radiated; a matched termination or a
+  matching section is the next change.
+* **Little frequency scanning.** For an infinite structure with this period the n = -1 space harmonic would point
+  at -23 deg at 28 GHz and reach broadside at 34.1 GHz ([theory.py](leaky_wave/theory.py)). The tile is too short
+  for that: the beam stays within 15 deg of broadside and moves from -5 deg at 30 GHz to +14 deg at 34 GHz
+  ([beam_vs_freq.png](leaky_wave/figures/beam_vs_freq.png)).
+* **Mesh convergence.** With the finer mesh, directivity, realized gain and beam direction agree within 0.15 dB and
+  1 deg at 26, 28, 30 and 34 GHz. At 32 GHz, which sits on a narrow efficiency dip, directivity moves 0.6 dB,
+  realized gain 1.3 dB and the beam 2 deg; numbers at that frequency are less certain.
+
+**Limits.** Simulation only, nothing has been built or measured. The SMA or probe transition is not modelled, the
+copper is a thin-sheet model and the substrate values are nominal datasheet values.
+
+```
+# MATLAB, with the openEMS MATLAB folder in OPENEMS_MATLAB and a run folder in LW_RUNS
+cd leaky_wave; run_one('top', 1)          % also 'as_drawn', 'line'; 1.5 for the finer mesh
+python -m leaky_wave.export_results <run folder>   # CSVs and figures
+python -m leaky_wave.static2d                      # 2-D static check
+```
+
 ## Checks
 
 | Check | Python | MATLAB |
@@ -75,6 +152,10 @@ gives the target the HFSS results should be compared with.
 | Directivity of N half-space isotropic elements at lambda/2 equals 2N | yes | yes |
 | Grating-lobe rule; HPBW of an 8-element array matches 0.886 * 2/N rad | yes | |
 | Scan loss grows with angle and stays below the element pattern alone | yes | |
+| Tile: closed-form e_eff and Z0 agree with an own 2-D finite-difference solve (1% / 3%) | yes | |
+| Tile: openEMS feed line within 2% (e_eff) and 8% (Z0) of the dispersive closed forms | yes | |
+| Tile: power bookkeeping and accepted power vs abs(S11) for every stored run | yes | |
+| Tile: default and finer mesh agree (0.2 dB, 2 deg; 32 GHz looser, see above) | yes | |
 
 ```
 pip install -r requirements.txt
@@ -85,4 +166,4 @@ cd matlab; matlab -batch check_patch
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). openEMS (GPL) is used as an external solver; no openEMS code is included.
