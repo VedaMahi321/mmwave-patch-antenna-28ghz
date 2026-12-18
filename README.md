@@ -11,7 +11,9 @@ cavity / transmission-line model and checked in Ansys HFSS 2024 R1. The reposito
   ([patch/array.py](patch/array.py)),
 * the HFSS impedance results of the single element ([hfss_results/](hfss_results/)),
 * a 28 GHz periodic-stub microstrip tile simulated full-wave in openEMS (FDTD), with closed-form and mesh
-  checks ([leaky_wave/](leaky_wave/)).
+  checks ([leaky_wave/](leaky_wave/)),
+* HFSS runs of published 28 GHz and 60 GHz phased-array designs by the Drexel Wireless Systems Lab, credited
+  and kept separate from my own work ([reproduced_designs/](reproduced_designs/)).
 
 ## Design
 
@@ -146,6 +148,13 @@ cd leaky_wave; run_one('top', 1)          % also 'as_drawn', 'line', 'top_term',
 python -m leaky_wave.export_results <run folder>   # CSVs and figures
 python -m leaky_wave.static2d                      # 2-D static check
 ```
+
+## Simulation study of published 28/60 GHz arrays
+
+[reproduced_designs/](reproduced_designs/) holds my HFSS runs of the Drexel Wireless Systems Lab's 28 GHz
+phased array with its beamforming network and their 60 GHz coupler and two-row array (Liu, Bshara, Tekin and
+Dandekar, WAMICON 2018, doi 10.1109/WAMICON.2018.8363899). The designs are theirs; only the simulation runs and
+screenshots are mine.
 
 ## Checks
 
