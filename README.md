@@ -1,6 +1,6 @@
 # 28 GHz microstrip patch antenna
 
-[![checks](https://github.com/VedaMahi321/mmwave-patch-antenna-28ghz/actions/workflows/checks.yml/badge.svg)](https://github.com/VedaMahi321/mmwave-patch-antenna-28ghz/actions/workflows/checks.yml)
+[![checks](https://github.com/VedaMahi321/mmwave-patch-antenna-28ghz/actions/workflows/checks.yml/badge.svg)](https://github.com/VedaMahi321/mmwave-patch-antenna-28ghz/actions/workflows/checks.yml) [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25416840.svg)](https://doi.org/10.5281/zenodo.25416840)
 
 An inset-fed rectangular patch for 28 GHz (5G NR band n257) on a thin low-loss substrate, designed with the
 cavity / transmission-line model and checked in Ansys HFSS 2024 R1. The repository contains:
